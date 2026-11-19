@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.env
+.cache/
+.pytest_cache/
+.ruff_cache/
+
+# прогоны корзины; в git кладём только зафиксированные baseline-прогоны (git add -f)
+results/*
+!results/.gitkeep
+
+# исходные документы не коммитим: часть корпуса может быть под NDA
+data/raw/*
+!data/raw/.gitkeep

@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vnd-assistant"
+version = "0.1.0"
+description = "AI-помощник риск-менеджера по внутренним нормативным документам (Agentic RAG)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "numpy>=1.26",
+    "pdfplumber>=0.11",
+    "python-docx>=1.1",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1"]
+gigachat = ["langchain-gigachat>=0.3"]
+openai = ["langchain-openai>=0.2"]
+local-embeddings = ["sentence-transformers>=3.0"]
+ui = ["streamlit>=1.38"]
+dev = ["pytest>=8", "ruff>=0.6", "psycopg[binary]>=3.1"]
+all = ["vnd-assistant[postgres,gigachat,openai,ui]"]
+
+[project.scripts]
+vnd = "vnd_assistant.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["postgres: тесты, которым нужна живая БД (DATABASE_URL)"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

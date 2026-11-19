@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: vnd
+          POSTGRES_PASSWORD: vnd
+          POSTGRES_DB: vnd_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U vnd" --health-interval 3s --health-retries 20
+    env:
+      VND_TEST_DATABASE_URL: postgresql://vnd:vnd@localhost:5432/vnd_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+
+  # Прогон корзины на демо-корпусе с заглушками LLM и эмбеддингов: проверяет, что
+  # пайплайн и метрики не сломаны. Замеры качества делаются на реальной модели
+  # (make eval с .env) и прикладываются к PR — см. docs/metrics.md.
+  eval-smoke:
+    runs-on: ubuntu-latest
+    env:
+      VND_STORE: memory
+      VND_EMBEDDINGS: hash
+      VND_LLM: fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - run: vnd ingest data/sample/catalog.csv
+      - run: vnd eval --golden data/golden/sample.jsonl --name ci | tee eval.txt
+      - run: cat eval.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: results/

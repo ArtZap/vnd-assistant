@@ -1,0 +1,4 @@
+doc_id,title,domain,doc_type,version,effective_date,path
+demo-credit-risk,Положение об оценке кредитного риска корпоративных заемщиков,credit_risk,положение,1.0,2025-01-01,credit_risk_policy.txt
+demo-collateral,Порядок работы с залоговым обеспечением,collateral,порядок,1.0,2025-01-01,collateral_procedure.txt
+demo-limits,Регламент установления и контроля лимитов кредитного риска,limits,регламент,1.0,2025-01-01,limits_regulation.txt
