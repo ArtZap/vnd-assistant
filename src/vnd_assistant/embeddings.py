@@ -52,7 +52,10 @@ class HashEmbeddings:
 
 
 class SentenceTransformerEmbeddings:
-    """Локальная модель. Для e5 добавляются префиксы query:/passage:."""
+    """Локальная модель. Для e5 добавляются префиксы query:/passage:.
+
+    Если скачивание с Hugging Face закрыто, укажите в VND_EMBEDDINGS_MODEL путь к папке
+    с моделью, скопированной заранее (например, D:/models/multilingual-e5-small)."""
 
     def __init__(self, model: str):
         from sentence_transformers import SentenceTransformer
@@ -79,7 +82,8 @@ class GigaChatEmbeddings:
         self._emb = _Emb(
             credentials=settings.gigachat_credentials,
             scope=settings.gigachat_scope,
-            verify_ssl_certs=settings.gigachat_verify_ssl,
+            verify_ssl_certs=settings.gigachat_verify_ssl or bool(settings.gigachat_ca_bundle),
+            ca_bundle_file=settings.gigachat_ca_bundle,
         )
         self.name = "gigachat"
         self.dim = len(self._emb.embed_query("проверка"))

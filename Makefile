@@ -1,17 +1,8 @@
-.PHONY: install up down migrate ingest-sample eval test lint app
+# Для Linux/macOS. На Windows те же команды запускаются напрямую (см. README).
+.PHONY: install ingest-sample eval test lint app pg-up pg-migrate
 
 install:
-	pip install -e ".[dev,postgres,gigachat,openai,ui]"
-
-up:
-	docker compose up -d db
-	docker compose run --rm migrate
-
-down:
-	docker compose down
-
-migrate:
-	vnd migrate
+	pip install -e ".[dev,gigachat,ui]"
 
 ingest-sample:
 	vnd ingest data/sample/catalog.csv
@@ -26,4 +17,11 @@ lint:
 	ruff check . && ruff format --check .
 
 app:
-	streamlit run app/streamlit_app.py
+	python app/gradio_app.py
+
+# --- опционально: PostgreSQL в Docker, если он доступен ---
+pg-up:
+	docker compose up -d db
+
+pg-migrate:
+	VND_STORE=postgres vnd migrate

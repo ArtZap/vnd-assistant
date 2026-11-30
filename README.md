@@ -13,56 +13,104 @@ baseline.
 | Компонент | Где |
 |---|---|
 | Разбор PDF / DOCX / TXT на пункты с номерами (3.2.1), путём заголовков и страницей; автонумерация Word, таблицы, колонтитулы | `src/vnd_assistant/parsing/` |
-| Хранилище: PostgreSQL + pgvector (полнотекст `russian` + векторы нескольких моделей) или JSON в памяти | `db/migrations/`, `src/vnd_assistant/store/` |
-| Гибридный поиск dense + sparse со слиянием RRF и фильтром по документам | `retrieval.py` |
+| Хранилище: **SQLite** — один файл, ничего не нужно устанавливать; PostgreSQL + pgvector — опционально, когда будет сервер | `src/vnd_assistant/store/`, `db/migrations/` |
+| Гибридный поиск dense + BM25 (с русским стеммингом) со слиянием RRF и фильтром по документам | `retrieval.py`, `store/index.py` |
 | Генерация ответа со ссылками `[n]` и проверка: утверждения без ссылки, ссылки в никуда | `generation.py` |
 | Точки расширения: роутер по документам, переписывание вопроса по контексту | `dialog.py` |
 | Корзина вопросов (формат + валидация), метрики, прогон, сравнение с baseline, критерии приёмки | `eval/`, `data/golden/` |
-| Журнал диалогов, оценки 👍/👎 → кандидаты в Golden dataset → выгрузка в корзину | `store/postgres.py`, `vnd golden-export` |
-| Чат на Streamlit | `app/streamlit_app.py` |
-| Docker Compose, CI (линтер, тесты на живом Postgres, smoke-прогон корзины) | `docker-compose.yml`, `.github/workflows/ci.yml` |
+| Журнал диалогов, оценки 👍/👎 → кандидаты в Golden dataset → выгрузка в корзину | `store/`, `vnd golden-export` |
+| Чат на Gradio | `app/gradio_app.py` |
+| CI: линтер, тесты (Linux + Windows, Python 3.10), прогон корзины | `.github/workflows/ci.yml` |
 
 Демо-корпус в `data/sample/` — **вымышленные** документы для тестов и CI.
 Реальный корпус (обезличенные ВНД, документы Банка России, ГОСТы) кладётся в `data/raw/`,
 который в git не попадает.
 
+## Что нужно для запуска
+
+Только **Python 3.10+** и пакеты из pip. Не нужны: PostgreSQL, Docker, права администратора.
+Все данные лежат в файле `var/vnd.sqlite3` (создаётся сам).
+
 ## Быстрый старт
 
-Без БД и без API — проверить, что всё работает:
+### 1. Окружение
+
+Windows (PowerShell или cmd):
+
+```bat
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e ".[dev,gigachat,ui]"
+```
+
+Linux / macOS:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-pytest -q
-vnd ingest data/sample/catalog.csv          # индекс в .cache/index.json
-vnd ask "Какой залоговый дисконт для оборудования?"
-vnd eval --name baseline
+pip install -e ".[dev,gigachat,ui]"
 ```
 
-С PostgreSQL и GigaChat:
+Если pip ходит через корпоративное зеркало, добавьте `--index-url <адрес зеркала>` или
+настройте его один раз: `pip config set global.index-url <адрес зеркала>`.
+
+### 2. Проверка без API (заглушки вместо GigaChat)
 
 ```bash
-cp .env.example .env                         # вписать VND_GIGACHAT_CREDENTIALS
-make install
-make up                                      # Postgres + pgvector в Docker, миграции
+pytest -q
 vnd ingest data/sample/catalog.csv
-vnd eval --name baseline
-make app                                     # http://localhost:8501
+vnd ask "Какой залоговый дисконт для оборудования?"
+vnd eval --name smoke
+python app/gradio_app.py                      # http://127.0.0.1:7860
 ```
 
-Целиком в Docker: `docker compose up --build`.
+По умолчанию стоят заглушки (`VND_LLM=fake`, `VND_EMBEDDINGS=hash`): так проверяется,
+что всё запускается. Качество на них не меряется.
+
+### 3. С GigaChat
+
+Скопируйте `.env.example` в `.env`, впишите `VND_GIGACHAT_CREDENTIALS`, затем:
+
+```bash
+vnd ingest data/sample/catalog.csv            # после смены эмбеддингов — переиндексировать
+vnd eval --name baseline
+python app/gradio_app.py
+```
+
+## Если что-то не запускается
+
+| Симптом | Что делать |
+|---|---|
+| `vnd` не найдена | активируйте окружение (`.venv\Scripts\activate`) или вызывайте `python -m vnd_assistant.cli …` |
+| Кракозябры или `UnicodeEncodeError` в консоли Windows | `chcp 65001` перед запуском |
+| Ошибка SSL при обращении к GigaChat | положите сертификат Минцифры и укажите путь в `VND_GIGACHAT_CA_BUNDLE` |
+| Gradio: `When localhost is not accessible…` | приложение уже исключает localhost из прокси; если ошибка осталась — `set NO_PROXY=localhost,127.0.0.1` |
+| Gradio 4.44: `argument of type 'bool' is not iterable` | известная несовместимость с новым pydantic: `pip install "pydantic<2.11"` или обновите Gradio |
+| Нельзя скачать модель с Hugging Face | используйте `VND_EMBEDDINGS=gigachat` или укажите путь к заранее скопированной модели в `VND_EMBEDDINGS_MODEL` |
+
+## PostgreSQL (опционально)
+
+Когда появится сервер (например, VM в cloud.ru):
+
+```bash
+pip install -e ".[postgres]"
+export VND_STORE=postgres VND_DATABASE_URL=postgresql://user:pass@host:5432/vnd
+vnd migrate
+vnd ingest data/sample/catalog.csv
+```
+
+Код и команды те же; оба хранилища проходят одни и те же тесты (`tests/test_stores.py`).
 
 ## Команды
 
 | Команда | Что делает |
 |---|---|
-| `vnd migrate` | применяет `db/migrations/*.sql` (идемпотентно) |
+| `vnd migrate` | только для PostgreSQL: применяет `db/migrations/*.sql` (для SQLite схема создаётся сама) |
 | `vnd parse FILE` | показывает, как документ разбит на пункты — первым делом при добавлении нового формата |
 | `vnd ingest CATALOG.csv` | индексирует документы из каталога (повторный запуск перезаписывает документ) |
 | `vnd ask "вопрос" [--json]` | один вопрос с выводом ссылок |
-| `vnd eval [--golden F] [--name N] [--baseline DIR]` | прогон корзины → `results/<дата>-<name>/` (+ таблица `eval_runs` в БД) |
+| `vnd eval [--golden F] [--name N] [--baseline DIR]` | прогон корзины → `results/<дата>-<name>/` (+ таблица `eval_runs` в базе) |
 | `vnd compare BASE CAND` | таблица изменений метрик и проверка критериев приёмки |
-| `vnd golden-export` | одобренные кандидаты из БД → `data/golden/feedback.jsonl` |
+| `vnd golden-export` | одобренные кандидаты из базы → `data/golden/feedback.jsonl` |
 
 ## Как добавлять документы
 

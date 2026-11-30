@@ -12,9 +12,11 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_prefix="VND_", extra="ignore")
 
-    store: Literal["memory", "postgres"] = "memory"
+    # sqlite — один файл, ничего не нужно устанавливать (по умолчанию);
+    # postgres — когда появится сервер (например, VM в cloud.ru)
+    store: Literal["sqlite", "postgres"] = "sqlite"
+    sqlite_path: str = "var/vnd.sqlite3"
     database_url: str = "postgresql://vnd:vnd@localhost:5432/vnd"
-    memory_index_path: str = ".cache/index.json"
 
     embeddings: Literal["hash", "gigachat", "sentence-transformers"] = "hash"
     embeddings_model: str = "intfloat/multilingual-e5-small"
@@ -27,6 +29,7 @@ class Settings(BaseSettings):
     gigachat_credentials: str | None = None
     gigachat_scope: str = "GIGACHAT_API_CORP"
     gigachat_verify_ssl: bool = False
+    gigachat_ca_bundle: str | None = None  # путь к сертификату Минцифры (russian_trusted_root_ca.cer)
 
     top_k: int = 8
     dense_k: int = 30

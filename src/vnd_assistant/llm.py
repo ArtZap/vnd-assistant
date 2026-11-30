@@ -52,7 +52,8 @@ def make_llm(settings: Settings) -> LLM:
             scope=settings.gigachat_scope,
             model=settings.llm_model,
             temperature=settings.llm_temperature or None,
-            verify_ssl_certs=settings.gigachat_verify_ssl,
+            verify_ssl_certs=settings.gigachat_verify_ssl or bool(settings.gigachat_ca_bundle),
+            ca_bundle_file=settings.gigachat_ca_bundle,
         )
         return LangChainLLM(chat, f"gigachat:{settings.llm_model}")
     from langchain_openai import ChatOpenAI

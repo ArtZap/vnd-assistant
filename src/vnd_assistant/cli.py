@@ -7,9 +7,13 @@ from vnd_assistant.config import get_settings
 
 
 def cmd_migrate(args) -> None:
+    settings = get_settings()
+    if settings.store != "postgres":
+        print("SQLite: схема создаётся автоматически, миграции не нужны")
+        return
     from vnd_assistant.store.postgres import migrate
 
-    applied = migrate(get_settings().database_url, Path(args.dir))
+    applied = migrate(settings.database_url, Path(args.dir))
     print("применены: " + ", ".join(applied) if applied else "схема актуальна")
 
 
@@ -74,9 +78,9 @@ def cmd_compare(args) -> None:
 def cmd_golden_export(args) -> None:
     """Одобренные кандидаты из БД → строки корзины (JSONL)."""
     from vnd_assistant.eval.dataset import GoldenItem, dump_golden, load_golden
-    from vnd_assistant.store.postgres import PostgresStore
+    from vnd_assistant.store import make_store
 
-    store = PostgresStore(get_settings().database_url)
+    store = make_store(get_settings())
     out = Path(args.out)
     existing = {i.id for i in load_golden(out)} if out.exists() else set()
     items, ids = [], []
@@ -102,10 +106,14 @@ def cmd_golden_export(args) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # консоль Windows по умолчанию в cp866/cp1251 — без этого print кириллицы может упасть
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(prog="vnd", description="Ассистент по ВНД")
     sub = p.add_subparsers(required=True)
 
-    s = sub.add_parser("migrate", help="применить SQL-миграции")
+    s = sub.add_parser("migrate", help="применить SQL-миграции (только для PostgreSQL)")
     s.add_argument("--dir", default="db/migrations")
     s.set_defaults(func=cmd_migrate)
 
@@ -134,7 +142,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("candidate")
     s.set_defaults(func=cmd_compare)
 
-    s = sub.add_parser("golden-export", help="одобренные кандидаты из БД → корзина")
+    s = sub.add_parser("golden-export", help="одобренные кандидаты из базы → корзина")
     s.add_argument("--out", default="data/golden/feedback.jsonl")
     s.set_defaults(func=cmd_golden_export)
 

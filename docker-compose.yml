@@ -1,4 +1,6 @@
 services:
+  # Необязательный вариант развёртывания: PostgreSQL + приложение в Docker.
+  # Для разработки Docker не нужен — по умолчанию используется SQLite.
   db:
     image: pgvector/pgvector:pg16
     environment:
@@ -27,7 +29,7 @@ services:
     environment:
       VND_STORE: postgres
       VND_DATABASE_URL: postgresql://vnd:vnd@db:5432/vnd
-    ports: ["8501:8501"]
+    ports: ["7860:7860"]
     volumes: ["./data:/app/data", "./results:/app/results"]
     depends_on:
       migrate: {condition: service_completed_successfully}

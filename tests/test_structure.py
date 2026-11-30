@@ -50,3 +50,11 @@ def test_parent_and_path():
     assert leaf.parent_number == "3.2"
     assert leaf.path == ["Просрочка", "Порядок"]
     assert leaf.clause_id == "d#3.2.1"
+
+
+def test_russian_stemmer():
+    from vnd_assistant.store.index import stem
+
+    assert stem("залоговый") == stem("залоговая") == stem("залогового")
+    assert stem("просрочка") == stem("просрочке")
+    assert stem("лимиты") == stem("лимит")

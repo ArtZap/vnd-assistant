@@ -13,8 +13,8 @@ Router ──── домен/документы, в которых искат�
    │
    ▼
 HybridRetriever
-   ├─ dense: эмбеддинг вопроса ↔ clause_embeddings (cosine, pgvector)
-   ├─ sparse: полнотекст Postgres (словарь russian, OR-запрос, ts_rank)
+   ├─ dense: эмбеддинг вопроса ↔ векторы пунктов (косинус)
+   ├─ sparse: BM25 по стеммированным словам (SQLite) / полнотекст russian (Postgres)
    └─ RRF-слияние → top_k пунктов
    │
    ▼
@@ -42,7 +42,23 @@ check_citations ── ссылки → clause_id; утверждения без
 Парсер (`parsing/structure.py`) принимает номер за начало пункта, только если тот
 правдоподобно продолжает нумерацию. Отладка — `vnd parse FILE`.
 
-## Схема БД (`db/migrations/001_init.sql`)
+## Хранилище
+
+Два взаимозаменяемых варианта с одинаковым интерфейсом (`store/base.py:Store`) и общими
+тестами (`tests/test_stores.py`):
+
+| | SQLite (по умолчанию) | PostgreSQL + pgvector |
+|---|---|---|
+| Установка | не нужна, входит в Python | сервер или Docker |
+| Где схема | `store/sqlite.py` (создаётся при открытии) | `db/migrations/*.sql`, `vnd migrate` |
+| Векторный поиск | numpy по матрице в памяти | оператор `<=>` pgvector |
+| Полнотекст | BM25 + лёгкий русский стеммер (`store/index.py`) | `tsvector` со словарём `russian` |
+| Когда | разработка, ноутбуки, демо | общий стенд, несколько пользователей |
+
+Корпус ВНД — тысячи пунктов, поэтому точный перебор векторов в памяти занимает миллисекунды.
+
+## Схема данных
+
 
 ```
 documents 1─* clauses 1─* clause_embeddings (clause_id, model)
@@ -58,7 +74,8 @@ eval_runs 1─* eval_results
 - Корзина в git (`data/golden/*.jsonl`) — источник истины для CI; БД — очередь кандидатов
   на проверку экспертом.
 
-Новые изменения схемы — новым файлом `db/migrations/00N_*.sql`, старые не редактируются.
+Изменения схемы вносятся в оба места: новым файлом `db/migrations/00N_*.sql` для Postgres
+(старые не редактируются) и в `SCHEMA` в `store/sqlite.py`.
 
 ## Расширение
 
