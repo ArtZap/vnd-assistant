@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -38,6 +39,53 @@ def cmd_parse(args) -> None:
         preview = c.text.replace("\n", " ")[:110]
         print(f"{c.number:>14}  p{c.page or '-':<3} {preview}")
     print(f"\nвсего пунктов: {len(doc.clauses)}", file=sys.stderr)
+
+
+SECRET_KEYS = ("credentials", "password", "key_file")
+
+
+def cmd_doctor(args) -> None:
+    """Проверка настроек и подключения к модели: что включено, найдены ли файлы, отвечает ли API."""
+    from vnd_assistant.embeddings import make_embeddings
+    from vnd_assistant.llm import make_llm
+    from vnd_assistant.models import Turn
+    from vnd_assistant.store import make_store
+
+    s = get_settings()
+    print("Настройки (.env + переменные окружения):")
+    for k, v in s.model_dump().items():
+        if v is not None and any(x in k for x in SECRET_KEYS) and k != "gigachat_key_file":
+            v = "***"
+        print(f"  {k} = {v}")
+    if s.llm == "fake" or s.embeddings == "hash":
+        print("\n!! Включены заглушки: ответы НЕ от языковой модели (VND_LLM=fake / VND_EMBEDDINGS=hash).")
+
+    ok = True
+
+    def step(title, fn):
+        nonlocal ok
+        print(f"\n[{title}] ", end="", flush=True)
+        try:
+            print(fn())
+        except Exception as e:  # показываем причину целиком — это и есть цель команды
+            ok = False
+            print(f"ОШИБКА: {type(e).__name__}: {e}")
+
+    step("база", lambda: f"документов в индексе: {len(make_store(s).list_documents())}")
+    llm = None
+
+    def check_llm():
+        nonlocal llm
+        llm = make_llm(s)
+        return f"{llm.name}: " + llm.complete("Отвечай кратко.", [Turn("user", "Скажи «работает».")])[:200]
+
+    step("LLM", check_llm)
+    step("эмбеддинги", lambda: (lambda e: f"{e.name}, размерность {e.dim}")(make_embeddings(s)))
+    if s.llm == "gigachat" and llm is not None:
+        step("модели GigaChat", lambda: ", ".join(m.id_ for m in llm._chat._client.get_models().data))
+    print("\nВсё в порядке." if ok else "\nЕсть ошибки — см. выше.")
+    if not ok:
+        sys.exit(1)
 
 
 def cmd_ask(args) -> None:
@@ -125,6 +173,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("path")
     s.set_defaults(func=cmd_parse)
 
+    s = sub.add_parser("doctor", help="проверить настройки и подключение к модели")
+    s.set_defaults(func=cmd_doctor)
+
     s = sub.add_parser("ask", help="задать вопрос")
     s.add_argument("question")
     s.add_argument("--json", action="store_true")
@@ -147,7 +198,15 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(func=cmd_golden_export)
 
     args = p.parse_args(argv)
-    args.func(args)
+    if os.environ.get("VND_DEBUG"):
+        args.func(args)
+        return
+    try:
+        args.func(args)
+    except Exception as e:
+        print(f"\nОШИБКА: {type(e).__name__}: {e}", file=sys.stderr)
+        print("Проверьте настройки: vnd doctor. Полный текст ошибки: VND_DEBUG=1 vnd …", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

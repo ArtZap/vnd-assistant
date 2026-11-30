@@ -15,3 +15,22 @@ results/*
 # исходные документы не коммитим: часть корпуса может быть под NDA
 data/raw/*
 !data/raw/.gitkeep
+
+# Секреты и внутренние материалы — НИКОГДА не коммитить (репозиторий публичный)
+.env.*
+!.env.example
+certs/
+*.key
+*.pem
+*.crt
+*.cer
+*_pem.txt
+*.p12
+*.pfx
+sber_docs/
+
+# IDE и локальные ассистенты
+.idea/
+.vscode/
+.gigacode/
+.gigaide/

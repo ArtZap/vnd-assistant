@@ -1,4 +1,6 @@
 import re
+import ssl
+from pathlib import Path
 from typing import Protocol
 
 from vnd_assistant.config import Settings
@@ -41,6 +43,73 @@ class FakeLLM:
         return " ".join(parts) or "В найденных пунктах ответа нет."
 
 
+def gigachat_ssl_context(settings: Settings) -> ssl.SSLContext | None:
+    """SSL-контекст с клиентским сертификатом (mTLS) и цепочкой УЦ.
+
+    Сертификат нельзя отдавать в SDK как cert_file: начиная с httpx 0.28 параметр cert
+    молча игнорируется, если CA-цепочка задана путём к файлу, и сервер отвечает
+    «certificate required». Готовый контекст работает с любой версией httpx.
+    """
+    cert, key, ca = settings.gigachat_cert_file, settings.gigachat_key_file, settings.gigachat_ca_bundle
+    if not cert and not ca:
+        return None
+    if ca:
+        ctx = ssl.create_default_context(cafile=ca)
+    elif settings.gigachat_verify_ssl:
+        ctx = ssl.create_default_context()
+    else:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    if cert:
+        ctx.load_cert_chain(cert, key, settings.gigachat_key_file_password)
+    return ctx
+
+
+def gigachat_kwargs(settings: Settings, supports_ssl_context: bool = True) -> dict:
+    """Параметры подключения к GigaChat, общие для LLM и эмбеддингов.
+
+    Если задан сертификат, SDK ходит по mTLS и без ключа авторизации (OAuth не нужен).
+    """
+    cert, key, ca = settings.gigachat_cert_file, settings.gigachat_key_file, settings.gigachat_ca_bundle
+    if not settings.gigachat_credentials and not cert:
+        raise ValueError(
+            "GigaChat: не задан способ авторизации. Укажите VND_GIGACHAT_CREDENTIALS "
+            "или VND_GIGACHAT_CERT_FILE + VND_GIGACHAT_KEY_FILE (см. .env.example)"
+        )
+    if cert and not key:
+        raise ValueError("GigaChat: VND_GIGACHAT_CERT_FILE задан, а VND_GIGACHAT_KEY_FILE — нет")
+    for name, path in [("CERT_FILE", cert), ("KEY_FILE", key), ("CA_BUNDLE", ca)]:
+        if path and not Path(path).is_file():
+            raise FileNotFoundError(f"GigaChat: файл VND_GIGACHAT_{name} не найден: {Path(path).resolve()}")
+
+    kwargs: dict = {"scope": settings.gigachat_scope, "timeout": 120}
+    if settings.gigachat_base_url:
+        kwargs["base_url"] = settings.gigachat_base_url
+    if settings.gigachat_credentials:
+        kwargs["credentials"] = settings.gigachat_credentials
+
+    ctx = gigachat_ssl_context(settings) if supports_ssl_context else None
+    if ctx is not None:
+        kwargs["ssl_context"] = ctx
+        kwargs["verify_ssl_certs"] = ctx.verify_mode != ssl.CERT_NONE
+    else:
+        # старые langchain-gigachat без ssl_context: mTLS работает только с httpx<0.28
+        kwargs["verify_ssl_certs"] = settings.gigachat_verify_ssl or bool(ca)
+        optional = {
+            "cert_file": cert,
+            "key_file": key,
+            "key_file_password": settings.gigachat_key_file_password,
+            "ca_bundle_file": ca,
+        }
+        kwargs.update({k: v for k, v in optional.items() if v})
+    return kwargs
+
+
+def _supports_ssl_context(cls) -> bool:
+    return "ssl_context" in getattr(cls, "model_fields", {})
+
+
 def make_llm(settings: Settings) -> LLM:
     if settings.llm == "fake":
         return FakeLLM()
@@ -48,12 +117,7 @@ def make_llm(settings: Settings) -> LLM:
         from langchain_gigachat import GigaChat
 
         chat = GigaChat(
-            credentials=settings.gigachat_credentials,
-            scope=settings.gigachat_scope,
-            model=settings.llm_model,
-            temperature=settings.llm_temperature or None,
-            verify_ssl_certs=settings.gigachat_verify_ssl or bool(settings.gigachat_ca_bundle),
-            ca_bundle_file=settings.gigachat_ca_bundle,
+            model=settings.llm_model, **gigachat_kwargs(settings, _supports_ssl_context(GigaChat))
         )
         return LangChainLLM(chat, f"gigachat:{settings.llm_model}")
     from langchain_openai import ChatOpenAI

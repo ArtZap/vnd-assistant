@@ -26,10 +26,19 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.0
     openai_base_url: str | None = None
 
+    # GigaChat: два способа авторизации.
+    # 1) Ключ авторизации (Basic) — VND_GIGACHAT_CREDENTIALS.
+    # 2) Клиентский сертификат (mTLS), как во внутренних проектах Сбера:
+    #    VND_GIGACHAT_CERT_FILE + VND_GIGACHAT_KEY_FILE (+ CA_BUNDLE) и VND_GIGACHAT_BASE_URL.
+    gigachat_base_url: str | None = None  # None — адрес по умолчанию из SDK gigachat
     gigachat_credentials: str | None = None
     gigachat_scope: str = "GIGACHAT_API_CORP"
-    gigachat_verify_ssl: bool = False
-    gigachat_ca_bundle: str | None = None  # путь к сертификату Минцифры (russian_trusted_root_ca.cer)
+    gigachat_cert_file: str | None = None  # клиентский сертификат (PEM), например certs/published_pem.txt
+    gigachat_key_file: str | None = None  # приватный ключ к нему, например certs/<...>-CLIENT.key
+    gigachat_key_file_password: str | None = None
+    gigachat_ca_bundle: str | None = None  # цепочка УЦ для проверки сервера, например certs/chain_pem.txt
+    gigachat_verify_ssl: bool = False  # проверять сертификат сервера, даже если CA_BUNDLE не задан
+    gigachat_embeddings_model: str = "Embeddings"
 
     top_k: int = 8
     dense_k: int = 30

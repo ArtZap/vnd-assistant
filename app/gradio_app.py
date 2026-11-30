@@ -91,7 +91,16 @@ def _chatbot() -> gr.Chatbot:
         return gr.Chatbot(**kwargs)
 
 
+STUB_WARNING = (
+    "> ⚠️ **Включены заглушки** (`VND_LLM=fake` / `VND_EMBEDDINGS=hash`): ответы собираются из первых "
+    "предложений найденных пунктов, а не генерируются моделью. Подключите GigaChat в `.env` "
+    "и проверьте командой `vnd doctor`."
+)
+is_stub = assistant.settings.llm == "fake" or assistant.settings.embeddings == "hash"
+
 with gr.Blocks(title="Ассистент по ВНД") as demo:
+    if is_stub:
+        gr.Markdown(STUB_WARNING)
     gr.Markdown(
         f"## Ассистент по внутренним нормативным документам\n"
         f"Документов в индексе: **{len(store.list_documents())}** · "

@@ -68,13 +68,39 @@ python app/gradio_app.py                      # http://127.0.0.1:7860
 
 ### 3. С GigaChat
 
-Скопируйте `.env.example` в `.env`, впишите `VND_GIGACHAT_CREDENTIALS`, затем:
+```bash
+pip install -e ".[gigachat]"
+```
+
+Создайте `.env` по образцу `.env.example`, затем проверьте подключение:
 
 ```bash
+vnd doctor          # покажет настройки, ответит ли модель и какие модели доступны
 vnd ingest data/sample/catalog.csv            # после смены эмбеддингов — переиндексировать
 vnd eval --name baseline
 python app/gradio_app.py
 ```
+
+**По клиентскому сертификату (mTLS)** — как во внутренних проектах Сбера. Положите сертификаты
+в папку `certs/` в корне проекта (она в `.gitignore` и в git не попадёт) и пропишите в `.env`:
+
+```
+VND_LLM=gigachat
+VND_EMBEDDINGS=gigachat
+VND_GIGACHAT_BASE_URL=<адрес API, тот же, что в рабочих проектах>
+VND_GIGACHAT_CERT_FILE=certs/published_pem.txt
+VND_GIGACHAT_KEY_FILE=certs/<имя>-CLIENT.key
+VND_GIGACHAT_CA_BUNDLE=certs/chain_pem.txt
+VND_GIGACHAT_SCOPE=GIGACHAT_API_CORP
+```
+
+Ключ авторизации (`VND_GIGACHAT_CREDENTIALS`) в этом случае не нужен. Если в рабочем проекте
+адрес API нигде не задан, значит, там используется адрес по умолчанию из его версии SDK.
+Узнать его можно в окружении того проекта:
+`python -c "from gigachat.settings import BASE_URL; print(BASE_URL)"`.
+
+**По ключу авторизации:** `VND_GIGACHAT_CREDENTIALS=<ключ>` и, при ошибке SSL, путь к
+сертификату Минцифры в `VND_GIGACHAT_CA_BUNDLE`.
 
 ## Если что-то не запускается
 
@@ -82,7 +108,10 @@ python app/gradio_app.py
 |---|---|
 | `vnd` не найдена | активируйте окружение (`.venv\Scripts\activate`) или вызывайте `python -m vnd_assistant.cli …` |
 | Кракозябры или `UnicodeEncodeError` в консоли Windows | `chcp 65001` перед запуском |
-| Ошибка SSL при обращении к GigaChat | положите сертификат Минцифры и укажите путь в `VND_GIGACHAT_CA_BUNDLE` |
+| Ответы похожи на куски текста из документов | включены заглушки (`VND_LLM=fake`); подключите GigaChat, проверьте `vnd doctor` |
+| Ошибка SSL при обращении к GigaChat | проверьте `VND_GIGACHAT_CA_BUNDLE` (для mTLS — `certs/chain_pem.txt`, для ключа — сертификат Минцифры) |
+| `certificate required` / `tlsv13 alert certificate required` | сервер ждёт клиентский сертификат: задайте `VND_GIGACHAT_CERT_FILE` и `VND_GIGACHAT_KEY_FILE` |
+| `KEY_VALUES_MISMATCH` / `PEM lib` | ключ не от этого сертификата или файлы перепутаны местами (CERT — `published_pem.txt`, KEY — `*.key`) |
 | Gradio: `When localhost is not accessible…` | приложение уже исключает localhost из прокси; если ошибка осталась — `set NO_PROXY=localhost,127.0.0.1` |
 | Gradio 4.44: `argument of type 'bool' is not iterable` | известная несовместимость с новым pydantic: `pip install "pydantic<2.11"` или обновите Gradio |
 | Нельзя скачать модель с Hugging Face | используйте `VND_EMBEDDINGS=gigachat` или укажите путь к заранее скопированной модели в `VND_EMBEDDINGS_MODEL` |

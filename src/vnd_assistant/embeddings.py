@@ -79,13 +79,12 @@ class GigaChatEmbeddings:
     def __init__(self, settings: Settings):
         from langchain_gigachat import GigaChatEmbeddings as _Emb
 
-        self._emb = _Emb(
-            credentials=settings.gigachat_credentials,
-            scope=settings.gigachat_scope,
-            verify_ssl_certs=settings.gigachat_verify_ssl or bool(settings.gigachat_ca_bundle),
-            ca_bundle_file=settings.gigachat_ca_bundle,
-        )
-        self.name = "gigachat"
+        from vnd_assistant.llm import _supports_ssl_context, gigachat_kwargs
+
+        kwargs = gigachat_kwargs(settings, _supports_ssl_context(_Emb))
+        kwargs.pop("timeout", None)
+        self._emb = _Emb(model=settings.gigachat_embeddings_model, **kwargs)
+        self.name = f"gigachat:{settings.gigachat_embeddings_model}"
         self.dim = len(self._emb.embed_query("проверка"))
 
     def embed_documents(self, texts: list[str]) -> np.ndarray:
