@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     sparse_k: int = 30
     rrf_k: int = 60
 
+    # Длинные пункты и таблицы терминов режутся на перекрывающиеся части (0 — отключить)
+    max_clause_chars: int = 1200
+    clause_overlap: int = 150
+
     router: Literal["none"] = "none"
     rewriter: Literal["none"] = "none"
 

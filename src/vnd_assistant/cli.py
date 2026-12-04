@@ -24,7 +24,13 @@ def cmd_ingest(args) -> None:
     from vnd_assistant.store import make_store
 
     settings = get_settings()
-    report = ingest(make_store(settings), make_embeddings(settings), Path(args.catalog))
+    report = ingest(
+        make_store(settings),
+        make_embeddings(settings),
+        Path(args.catalog),
+        settings.max_clause_chars,
+        settings.clause_overlap,
+    )
     for doc_id, n in report:
         print(f"{doc_id}: {n} пунктов")
 
@@ -34,11 +40,99 @@ def cmd_parse(args) -> None:
     from vnd_assistant.models import DocumentMeta
     from vnd_assistant.parsing import parse_document
 
-    doc = parse_document(Path(args.path), DocumentMeta(doc_id="debug", title=Path(args.path).stem))
+    s = get_settings()
+    doc = parse_document(
+        Path(args.path),
+        DocumentMeta(doc_id="debug", title=Path(args.path).stem),
+        s.max_clause_chars,
+        s.clause_overlap,
+    )
     for c in doc.clauses:
-        preview = c.text.replace("\n", " ")[:110]
-        print(f"{c.number:>14}  p{c.page or '-':<3} {preview}")
+        preview = c.text.replace("\n", " ")[:95]
+        print(f"{c.number:>16}  p{c.page or '-':<3} {len(c.text):>5}ch  {preview}")
     print(f"\nвсего пунктов: {len(doc.clauses)}", file=sys.stderr)
+
+
+def _expected_embeddings_name(s) -> str:
+    if s.embeddings == "hash":
+        return "hash-512"
+    if s.embeddings == "sentence-transformers":
+        return f"st:{s.embeddings_model}"
+    return f"gigachat:{s.gigachat_embeddings_model}"
+
+
+def cmd_inspect(args) -> None:
+    """Диагностика индекса (без вывода NDA-текстов): размеры пунктов и модели эмбеддингов."""
+    from vnd_assistant.store import make_store
+
+    s = get_settings()
+    store = make_store(s)
+    if not hasattr(store, "index"):
+        print("Команда inspect поддерживается для SQLite-хранилища.")
+        return
+    idx = store.index()
+    expected_model = _expected_embeddings_name(s)
+    stored_models = sorted(idx.vectors.keys())
+
+    print(f"База: {s.sqlite_path}")
+    print(f"Документов: {len(idx.titles)}, пунктов/чанков: {len(idx.clauses)}")
+    print(f"Модели эмбеддингов в базе: {stored_models or ['нет']}")
+    print(f"Ожидаемая модель из .env:  {expected_model}")
+    if idx.clauses and expected_model not in idx.vectors:
+        print(
+            "\n!! НЕСОВПАДЕНИЕ ЭМБЕДДИНГОВ: dense-поиск сейчас ОТКЛЮЧЁН (работает только BM25).\n"
+            "   Запустите переиндексацию: vnd ingest <путь/к/catalog.csv>"
+        )
+
+    by_doc: dict[str, list[int]] = {}
+    table_rows: dict[str, int] = {}
+    for c in idx.clauses:
+        by_doc.setdefault(c.doc_id, []).append(len(c.text))
+        if " | " in c.text:
+            table_rows[c.doc_id] = table_rows.get(c.doc_id, 0) + sum(
+                " | " in ln for ln in c.text.splitlines()
+            )
+
+    print(f"\n{'doc_id':28} {'чанки':>6} {'med':>6} {'p95':>6} {'max':>7} {'>1500':>6} {'табл.':>6}")
+    for doc_id, lens in sorted(by_doc.items()):
+        lens_sorted = sorted(lens)
+        n = len(lens_sorted)
+        med = lens_sorted[n // 2]
+        p95 = lens_sorted[min(n - 1, int(n * 0.95))]
+        mx = lens_sorted[-1]
+        over = sum(x > 1500 for x in lens_sorted)
+        trows = table_rows.get(doc_id, 0)
+        print(f"{doc_id[:28]:28} {n:>6} {med:>6} {p95:>6} {mx:>7} {over:>6} {trows:>6}")
+
+    longest = sorted(idx.clauses, key=lambda c: len(c.text), reverse=True)[:10]
+    if longest:
+        print("\nТоп-10 самых длинных пунктов (символы / слова):")
+        for c in longest:
+            words = len(c.text.split())
+            print(f"  {c.clause_id:40} {len(c.text):>7} симв. / {words:>5} слов")
+
+
+def cmd_find(args) -> None:
+    """Точный подстрочный поиск по индексу (для отладки и разметки golden-корзины)."""
+    from vnd_assistant.store import make_store
+
+    store = make_store(get_settings())
+    if not hasattr(store, "index"):
+        print("Команда find поддерживается для SQLite-хранилища.")
+        return
+    needle = args.query.lower().replace("ё", "е")
+    matches = []
+    for c in store.index().clauses:
+        hay = c.text.lower().replace("ё", "е")
+        pos = hay.find(needle)
+        if pos != -1:
+            start = max(0, pos - 60)
+            end = min(len(c.text), pos + len(needle) + 90)
+            snippet = c.text[start:end].replace("\n", " ")
+            matches.append((c.clause_id, len(c.text), snippet))
+    print(f"Найдено в пунктах: {len(matches)}")
+    for cid, length, snippet in matches[: args.limit]:
+        print(f"  {cid} ({length} симв.): …{snippet}…")
 
 
 SECRET_KEYS = ("credentials", "password", "key_file")
@@ -95,6 +189,18 @@ def cmd_ask(args) -> None:
     if args.json:
         print(json.dumps(answer_to_dict(answer), ensure_ascii=False, indent=2))
         return
+    if args.debug:
+        print("--- Найденные пункты (контекст для LLM) ---")
+        for i, r in enumerate(answer.retrieved, start=1):
+            preview = r.clause.text.replace("\n", " ")[:120]
+            print(
+                f"[{i}] {r.clause.clause_id}  score={r.score:.4f}  "
+                f"dense={r.dense_rank or '-'}  sparse={r.sparse_rank or '-'}  ({len(r.clause.text)} симв.)"
+            )
+            print(f"    {preview}")
+        if answer.retrieved and all(r.dense_rank is None for r in answer.retrieved):
+            print("!! dense_rank='-' у всех пунктов — проверьте совпадение модели через `vnd inspect`")
+        print("--- Ответ ---")
     print(answer.text, "\n")
     by_marker = {i: r for i, r in enumerate(answer.retrieved, start=1)}
     for c in answer.citations:
@@ -176,9 +282,18 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("doctor", help="проверить настройки и подключение к модели")
     s.set_defaults(func=cmd_doctor)
 
+    s = sub.add_parser("inspect", help="статистика индекса (размеры пунктов и модели эмбеддингов)")
+    s.set_defaults(func=cmd_inspect)
+
+    s = sub.add_parser("find", help="подстрочный поиск по базе (для отладки и разметки корзины)")
+    s.add_argument("query")
+    s.add_argument("--limit", type=int, default=10)
+    s.set_defaults(func=cmd_find)
+
     s = sub.add_parser("ask", help="задать вопрос")
     s.add_argument("question")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--debug", action="store_true", help="показать найденные пункты и ранги dense/sparse")
     s.set_defaults(func=cmd_ask)
 
     s = sub.add_parser("eval", help="прогнать корзину")

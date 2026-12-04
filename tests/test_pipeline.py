@@ -51,8 +51,18 @@ def test_check_citations_finds_defects():
 def test_clause_matches_hierarchy():
     assert clause_matches("d#3.2", "d#3.2.1")
     assert clause_matches("d#3.2.1", "d#3.2")
+    assert clause_matches("d#3.2~ч2", "d#3.2")
+    assert clause_matches("d#3.2~ч2", "d#3.2.1")
     assert not clause_matches("d#3.2", "d#3.21")
     assert not clause_matches("e#3.2", "d#3.2")
+
+
+def test_missing_embedding_model_warns_stderr(sample_store, capsys):
+    import numpy as np
+
+    hits = sample_store.dense_search(np.zeros(512, dtype=np.float32), "st:missing-model", 3)
+    assert hits == []
+    assert "нет эмбеддингов" in capsys.readouterr().err
 
 
 def test_eval_run_and_compare(assistant, tmp_path):

@@ -117,7 +117,9 @@ def make_llm(settings: Settings) -> LLM:
         from langchain_gigachat import GigaChat
 
         chat = GigaChat(
-            model=settings.llm_model, **gigachat_kwargs(settings, _supports_ssl_context(GigaChat))
+            model=settings.llm_model,
+            temperature=settings.llm_temperature,
+            **gigachat_kwargs(settings, _supports_ssl_context(GigaChat)),
         )
         return LangChainLLM(chat, f"gigachat:{settings.llm_model}")
     from langchain_openai import ChatOpenAI

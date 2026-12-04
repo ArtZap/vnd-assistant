@@ -6,6 +6,7 @@
 
 import math
 import re
+import sys
 from collections import Counter
 
 import numpy as np
@@ -27,7 +28,8 @@ _ENDINGS = sorted(
     reverse=True,
 )
 _STOP = set(
-    "и в во на не что по с со к ко о об от до из за для при или а но же ли бы как так это его ее их".split()
+    "и в во на не что по с со к ко о об от до из за для при или а но же ли бы как так это его ее их "
+    "такое такой такая такие какой какая какие каков сколько кто кому когда где".split()
 )
 
 
@@ -52,6 +54,7 @@ class SearchIndex:
         self.pos = {c.clause_id: i for i, c in enumerate(clauses)}
         self.doc_of = np.array([c.doc_id for c in clauses], dtype=object)
         self.vectors: dict[str, np.ndarray] = {}
+        self._warned_models: set[str] = set()
 
         self._tf: list[Counter] = []
         df: Counter = Counter()
@@ -74,8 +77,18 @@ class SearchIndex:
         return Hit(c, self.titles[c.doc_id], float(score))
 
     def dense(self, query_vec: np.ndarray, model: str, k: int, doc_ids=None) -> list[Hit]:
+        if not len(self.clauses):
+            return []
         matrix = self.vectors.get(model)
-        if matrix is None or not len(self.clauses):
+        if matrix is None:
+            if model not in self._warned_models:
+                self._warned_models.add(model)
+                avail = sorted(self.vectors.keys()) or ["нет ни одной"]
+                print(
+                    f"[!] В индексе нет эмбеддингов для модели '{model}' (в базе: {avail}). "
+                    "Dense-поиск отключён — работает только BM25! Переиндексируйте: vnd ingest <catalog.csv>",
+                    file=sys.stderr,
+                )
             return []
         scores = matrix @ np.asarray(query_vec, dtype=np.float32)
         scores = np.where(self._mask(doc_ids), scores, -np.inf)

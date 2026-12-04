@@ -62,7 +62,8 @@ class SentenceTransformerEmbeddings:
 
         self.model = SentenceTransformer(model)
         self.name = f"st:{model}"
-        self.dim = self.model.get_sentence_embedding_dimension()
+        get_dim = getattr(self.model, "get_embedding_dimension", self.model.get_sentence_embedding_dimension)
+        self.dim = get_dim()
         self._e5 = "e5" in model.lower()
 
     def embed_documents(self, texts: list[str]) -> np.ndarray:

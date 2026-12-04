@@ -1,4 +1,4 @@
-from vnd_assistant.parsing.structure import Line, build_clauses, is_plausible_next
+from vnd_assistant.parsing.structure import Line, build_clauses, is_plausible_next, split_long_clauses
 
 
 def numbers(text: str) -> list[str]:
@@ -58,3 +58,29 @@ def test_russian_stemmer():
     assert stem("залоговый") == stem("залоговая") == stem("залогового")
     assert stem("просрочка") == stem("просрочке")
     assert stem("лимиты") == stem("лимит")
+
+
+def test_split_long_table_preserves_header():
+    rows = ["Термин | Определение"] + [
+        f"Термин {i} | Подробное определение термина номер {i} в методике банка." for i in range(1, 25)
+    ]
+    clauses = build_clauses("d", [Line("1. Термины")] + [Line(r) for r in rows])
+    assert len(clauses) == 1
+    assert "\n" in clauses[0].text  # строки таблицы не склеены в одну кашу
+
+    chunks = split_long_clauses(clauses, max_chars=400, overlap=80)
+    assert len(chunks) > 2
+    assert chunks[0].number == "1~ч1"
+    assert chunks[1].number == "1~ч2"
+    assert all("Термин | Определение" in c.text for c in chunks)
+    assert any("Термин 24" in c.text for c in chunks)
+    assert split_long_clauses(clauses, max_chars=0) == clauses
+
+
+def test_split_long_paragraph_with_overlap():
+    long_text = "1.1. " + " ".join(f"Предложение номер {i} описывает правило анализа." for i in range(40))
+    clauses = build_clauses("d", [Line(long_text)])
+    chunks = split_long_clauses(clauses, max_chars=300, overlap=60)
+    assert len(chunks) >= 5
+    assert all(len(c.text) <= 320 for c in chunks)
+    assert any("номер 39" in c.text for c in chunks)

@@ -111,7 +111,8 @@ def _join_lines(lines: list[str]) -> str:
         line = raw.strip()
         if not line:
             continue
-        if out and not LIST_ITEM_RE.match(line) and not out[-1].endswith((":", ";")):
+        is_table = " | " in line or (bool(out) and " | " in out[-1])
+        if out and not is_table and not LIST_ITEM_RE.match(line) and not out[-1].endswith((":", ";")):
             prev = out[-1]
             if prev.endswith("-") and not prev.endswith(" -"):
                 out[-1] = prev[:-1] + line
@@ -120,6 +121,106 @@ def _join_lines(lines: list[str]) -> str:
         else:
             out.append(line)
     return "\n".join(out).strip()
+
+
+def _split_piece(text: str, max_chars: int, overlap: int) -> list[str]:
+    if len(text) <= max_chars:
+        return [text]
+    step = max(max_chars - overlap, max_chars // 2, 1)
+    chunks: list[str] = []
+    start = 0
+    n = len(text)
+    while start < n:
+        end = min(start + max_chars, n)
+        if end < n:
+            # стараемся резать по границе предложения или пробелу
+            cut = max(text.rfind(". ", start + step // 2, end), text.rfind("; ", start + step // 2, end))
+            if cut != -1:
+                end = cut + 1
+            else:
+                sp = text.rfind(" ", start + step // 2, end)
+                if sp != -1:
+                    end = sp
+        part = text[start:end].strip()
+        if part:
+            chunks.append(part)
+        if end >= n:
+            break
+        start = max(end - overlap, start + 1)
+    return chunks
+
+
+def _chunk_text(text: str, max_chars: int, overlap: int) -> list[str]:
+    if len(text) <= max_chars:
+        return [text]
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) == 1:
+        return _split_piece(text, max_chars, overlap)
+
+    chunks: list[str] = []
+    buf: list[str] = []
+    buf_len = 0
+    table_header = ""
+
+    for idx, ln in enumerate(lines):
+        is_table_row = " | " in ln
+        # Запоминаем первую строку таблицы как шапку, если за ней идут ещё табличные строки
+        if is_table_row and not table_header:
+            if idx + 1 < len(lines) and " | " in lines[idx + 1] and len(ln) < max_chars // 3:
+                table_header = ln
+        elif not is_table_row:
+            table_header = ""
+
+        if len(ln) > max_chars:
+            if buf and buf != [table_header]:
+                chunks.append("\n".join(buf))
+                buf = [table_header] if table_header else []
+                buf_len = len(table_header)
+            limit = max_chars - (len(table_header) + 1 if table_header else 0)
+            for piece in _split_piece(ln, max(limit, max_chars // 2), overlap):
+                chunks.append(f"{table_header}\n{piece}" if table_header else piece)
+            continue
+
+        add_len = len(ln) + (1 if buf else 0)
+        if buf and buf != [table_header] and buf_len + add_len > max_chars:
+            chunks.append("\n".join(buf))
+            carry = buf[-1] if (not table_header and overlap > 0 and len(buf[-1]) <= overlap) else ""
+            buf = ([table_header] if table_header else []) + ([carry] if carry else [])
+            buf_len = sum(len(x) for x in buf) + max(len(buf) - 1, 0)
+
+        buf.append(ln)
+        buf_len += len(ln) + (1 if len(buf) > 1 else 0)
+
+    if buf and buf != [table_header]:
+        chunks.append("\n".join(buf))
+    return chunks or [text]
+
+
+def split_long_clauses(clauses: list[Clause], max_chars: int = 1200, overlap: int = 150) -> list[Clause]:
+    """Режет слишком длинные пункты и таблицы на перекрывающиеся части с суффиксом ~чN."""
+    if max_chars <= 0:
+        return clauses
+    out: list[Clause] = []
+    for c in clauses:
+        parts = _chunk_text(c.text, max_chars, overlap)
+        if len(parts) == 1:
+            c.order = len(out)
+            out.append(c)
+            continue
+        for i, part in enumerate(parts, start=1):
+            out.append(
+                Clause(
+                    doc_id=c.doc_id,
+                    number=f"{c.number}~ч{i}",
+                    text=part,
+                    heading=c.heading,
+                    parent_number=c.parent_number,
+                    path=list(c.path),
+                    order=len(out),
+                    page=c.page,
+                )
+            )
+    return out
 
 
 def build_clauses(doc_id: str, lines: list[Line]) -> list[Clause]:

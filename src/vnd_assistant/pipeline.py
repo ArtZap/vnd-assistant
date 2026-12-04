@@ -12,10 +12,16 @@ from vnd_assistant.retrieval import HybridRetriever
 from vnd_assistant.store import Store, index_text, make_store
 
 
-def ingest(store: Store, embeddings: Embeddings, catalog: Path) -> list[tuple[str, int]]:
+def ingest(
+    store: Store,
+    embeddings: Embeddings,
+    catalog: Path,
+    max_clause_chars: int = 1200,
+    clause_overlap: int = 150,
+) -> list[tuple[str, int]]:
     """Индексирует все документы из catalog.csv. Возвращает [(doc_id, число пунктов)]."""
     report = []
-    for doc in parse_catalog(catalog):
+    for doc in parse_catalog(catalog, max_clause_chars, clause_overlap):
         texts = [index_text(doc.meta.title, c) for c in doc.clauses]
         vectors = embeddings.embed_documents(texts) if texts else []
         store.upsert_document(doc, vectors, embeddings.name)
@@ -23,8 +29,15 @@ def ingest(store: Store, embeddings: Embeddings, catalog: Path) -> list[tuple[st
     return report
 
 
-def ingest_file(store: Store, embeddings: Embeddings, path: Path, meta: DocumentMeta) -> int:
-    doc = parse_document(path, meta)
+def ingest_file(
+    store: Store,
+    embeddings: Embeddings,
+    path: Path,
+    meta: DocumentMeta,
+    max_clause_chars: int = 1200,
+    clause_overlap: int = 150,
+) -> int:
+    doc = parse_document(path, meta, max_clause_chars, clause_overlap)
     texts = [index_text(meta.title, c) for c in doc.clauses]
     store.upsert_document(doc, embeddings.embed_documents(texts), embeddings.name)
     return len(doc.clauses)
@@ -75,6 +88,8 @@ class Assistant:
             "dense_k",
             "sparse_k",
             "rrf_k",
+            "max_clause_chars",
+            "clause_overlap",
             "router",
             "rewriter",
         ]

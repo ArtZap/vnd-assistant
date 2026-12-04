@@ -7,10 +7,15 @@ from vnd_assistant.generation import NO_ANSWER, split_statements
 from vnd_assistant.models import Answer
 
 
+def base_clause_id(clause_id: str) -> str:
+    """Убирает суффикс субчанка (~ч2), чтобы разбиение длинного пункта совпадало с эталоном."""
+    return clause_id.split("~ч", 1)[0]
+
+
 def clause_matches(cited: str, expected: str) -> bool:
     """Совпадение с учётом иерархии: ссылка на 3.2 засчитывается для эталона 3.2.1 и наоборот."""
-    c_doc, _, c_num = cited.partition("#")
-    e_doc, _, e_num = expected.partition("#")
+    c_doc, _, c_num = base_clause_id(cited).partition("#")
+    e_doc, _, e_num = base_clause_id(expected).partition("#")
     if c_doc != e_doc:
         return False
     return c_num == e_num or c_num.startswith(e_num + ".") or e_num.startswith(c_num + ".")
@@ -37,11 +42,13 @@ def question_metrics(item: GoldenItem, answer: Answer) -> dict:
         m["correct_refusal"] = is_no_answer
         return m
 
-    ranks = [i for i, cid in enumerate(retrieved, start=1) if cid in expected]
+    expected_base = {base_clause_id(e) for e in expected}
+    retrieved_base = [base_clause_id(cid) for cid in retrieved]
+    ranks = [i for i, cid in enumerate(retrieved_base, start=1) if cid in expected_base]
     m.update(
         doc_hit_at_1=bool(retrieved_docs) and retrieved_docs[0] in expected_docs,
         clause_hit_at_k=bool(ranks),
-        clause_recall_at_k=len(expected & set(retrieved)) / len(expected),
+        clause_recall_at_k=len(expected_base & set(retrieved_base)) / len(expected_base),
         mrr=1 / ranks[0] if ranks else 0.0,
         foreign_doc_share=(
             sum(d not in expected_docs for d in retrieved_docs) / len(retrieved_docs)
